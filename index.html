@@ -48,7 +48,7 @@ let user=null,me=null,champ='',S=null,mode='practice',parts=[],keys={},last=0;
 function phase(){const t=Date.now()-START;if(t<0)return{r:0,m:'practice'};
  const d=t%WEEK,r=Math.floor(t/WEEK)+1;return{r,m:d<3456e5?'week':d<5976e5?'weekend':'closed'}}
 const doc=r=>db.doc(`rounds/${r}/players/${user.uid}`);
-const show=id=>{document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));$('pad').style.display=id?'none':'flex'};
+const show=id=>{document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));$('pad').style.display=id?'none':'flex';$('hud').style.visibility=id?'hidden':'visible'};
 
 async function refresh(){const p=phase();let s={practice:'Practice mode. Round 1 opens Monday, 28 December.',week:`Round ${p.r} is open. Unlimited tries, best score counts.`,weekend:`Round ${p.r} weekend. 30 tries, every score adds up.`,closed:`Round ${p.r} is closed. Practice until Monday.`}[p.m];
  if(user&&me&&p.r){try{const d=(await doc(p.r).get()).data();if(d)s+=`\nYour total: ${d.total}. Weekend tries used: ${d.wkTries}/30.`}catch(e){}}
@@ -101,12 +101,15 @@ async function board(){show('board');const p=phase(),r=Math.max(1,p.r);$('bt').t
  try{const q=await db.collection(`rounds/${r}/players`).orderBy('total','desc').limit(100).get();
   rows(q.docs.map(d=>d.data()).filter(d=>d.total>0).sort((a,b)=>b.total-a.total||a.time-b.time).map((d,i)=>[`${i+1}. ${d.name} @${d.insta}`,d.total]),'No scores yet. The first name could be yours.')}
  catch(e){L.textContent='Could not load. Try again.'}}
+async function winner(r){const o=await db.doc('hallOfFame/'+r).get();if(o.data())return o.data();
+ const q=await db.collection(`rounds/${r}/players`).orderBy('total','desc').limit(100).get();
+ return q.docs.map(d=>d.data()).filter(d=>d.total>0).sort((a,b)=>b.total-a.total||a.time-b.time)[0]}
 async function hof(){show('board');$('bt').textContent='Hall of Fame';$('list').textContent='Loading…';
- try{const q=await db.collection('hallOfFame').get();
-  rows(q.docs.sort((a,b)=>b.id-a.id).map(d=>[`${d.data().name} @${d.data().insta}`,'★']),'The first champion is not crowned yet.')}
+ try{const a=[];for(let r=phase().r-1;r>0;r--){const w=await winner(r);if(w)a.push([`${w.name} @${w.insta}`,'★'])}
+  rows(a,'The first champion is not crowned yet.')}
  catch(e){$('list').textContent='Could not load. Try again.'}}
 function rows(a,empty){const L=$('list');L.textContent=a.length?'':empty;a.forEach(([l,v])=>{const li=document.createElement('li');[l,v].forEach(t=>{const s=document.createElement('span');s.textContent=t;li.append(s)});L.append(li)})}
-if(phase().r>1)db.doc('hallOfFame/'+(phase().r-1)).get().then(d=>champ=d.data()?.name||'').catch(()=>{});
+if(phase().r>1)winner(phase().r-1).then(w=>champ=w?.name||'').catch(()=>{});
 
 let A,noise,gain;
 function ac(){if(A)return A.resume();A=new(window.AudioContext||window.webkitAudioContext)();
