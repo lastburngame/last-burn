@@ -99,11 +99,11 @@ async function end(){S.done=true;thrust(0);const c=n=>Math.max(0,Math.min(1,n));
 
 async function board(){show('board');const p=phase(),r=Math.max(1,p.r);$('bt').textContent=`Round ${r} leaderboard`;const L=$('list');L.textContent='Loading…';
  try{const q=await db.collection(`rounds/${r}/players`).orderBy('total','desc').limit(100).get();
-  rows(q.docs.map(d=>d.data()).filter(d=>d.total>0).sort((a,b)=>b.total-a.total||a.time-b.time).map((d,i)=>[`${i+1}. ${d.name} @${d.insta}`,d.total]),'No scores yet. The first name could be yours.')}
+  rows(q.docs.map(d=>d.data()).filter(d=>d.total>0&&d.insta.toLowerCase()!=='lastburnofficial').sort((a,b)=>b.total-a.total||a.time-b.time).map((d,i)=>[`${i+1}. ${d.name} @${d.insta}`,d.total]),'No scores yet. The first name could be yours.')}
  catch(e){L.textContent='Could not load. Try again.'}}
 async function winner(r){const o=await db.doc('hallOfFame/'+r).get();if(o.data())return o.data();
  const q=await db.collection(`rounds/${r}/players`).orderBy('total','desc').limit(100).get();
- return q.docs.map(d=>d.data()).filter(d=>d.total>0).sort((a,b)=>b.total-a.total||a.time-b.time)[0]}
+ return q.docs.map(d=>d.data()).filter(d=>d.total>0&&d.insta.toLowerCase()!=='lastburnofficial').sort((a,b)=>b.total-a.total||a.time-b.time)[0]}
 async function hof(){show('board');$('bt').textContent='Hall of Fame';$('list').textContent='Loading…';
  try{const a=[];for(let r=phase().r-1;r>0;r--){const w=await winner(r);if(w)a.push([`${w.name} @${w.insta}`,'★'])}
   rows(a,'The first champion is not crowned yet.')}
