@@ -1,0 +1,204 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>LAST BURN: Land or Crash</title>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{height:100%;overflow:hidden;background:#0a1633;color:#f6efdc;font-family:'Chakra Petch',sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;top:env(safe-area-inset-top);left:0;right:0;padding:12px;display:flex;justify-content:space-between;font-size:14px;line-height:1.6;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre}
+#pad{position:fixed;bottom:env(safe-area-inset-bottom);left:0;right:0;padding:14px;display:none;gap:10px;touch-action:none}
+#pad button{height:76px;flex:1;margin:0}
+#pad #burn{flex:2}
+.screen{position:fixed;inset:0;overflow:auto;background:#0a1633ee;padding:calc(28px + env(safe-area-inset-top)) 22px 28px;display:none;text-align:center}
+.screen.on{display:block}
+h1{font-size:52px;color:#e8b84a;line-height:1}h2{color:#e8b84a;margin-bottom:12px}
+p{margin:10px 0;line-height:1.5}
+button,input{font:700 17px 'Chakra Petch',sans-serif;width:100%;max-width:360px;padding:14px;margin:6px auto;display:block;border-radius:10px;border:2px solid #e8b84a}
+button{background:#132552;color:#f6efdc;touch-action:none}
+select{font:700 16px 'Chakra Petch',sans-serif;width:100%;max-width:360px;padding:11px;margin:5px auto;display:block;border-radius:10px;background:#132552;color:#f6efdc;border:2px solid #e8b84a}
+#joy{width:110px;height:110px;border-radius:50%;background:#0007;border:2px solid #fff9;flex:none;touch-action:none}#joy i{display:block;width:46px;height:46px;margin:30px;border-radius:50%;background:#fffd;pointer-events:none}
+#pad{align-items:flex-end;justify-content:space-between}#pad button{border-radius:40px}#champ{position:fixed;transform:translate(-50%,-50%);font-size:12px;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none}
+.screen{background:#0a1633cc!important}
+button.main{background:#e8b84a;color:#0a1633}
+input{background:#f6efdc;color:#0a1633;user-select:text}
+ol{max-width:380px;margin:12px auto;padding:0;list-style:none;text-align:left}
+li{display:flex;justify-content:space-between;gap:8px;padding:9px 4px;border-bottom:1px solid #e8b84a44}
+</style></head><body>
+<canvas id="c"></canvas><div id="hud"><span id="hl"></span><span id="hr" style="text-align:right"></span></div>
+<div id="champ"></div><div id="pad"><button id="left" aria-label="Tilt left">⟲</button><div id="joy"><i></i></div><button id="burn" class="main">BURN</button><button id="right" aria-label="Tilt right">⟳</button></div>
+<div id="home" class="screen on"><h1>LAST BURN</h1><p>Land or Crash</p><p id="status"></p>
+<p>Land upright on the pad. Under 20 speed is safe, over 30 is a crash.</p>
+<select id="map" aria-label="Map"></select><select id="rk" aria-label="Rocket"></select><select id="ctl" aria-label="Controls"><option value="joy">Joystick</option><option value="btn">Left / Right buttons</option></select><button class="main" id="play">Play</button><button id="login">Sign in with Google</button>
+<button id="lbBtn">Leaderboard</button><button id="hofBtn">Hall of Fame</button></div>
+<div id="profile" class="screen"><h2>Your player details</h2><input id="insta" placeholder="Instagram username" maxlength="31" autocapitalize="off"><input id="name" placeholder="Your name" maxlength="24"><button class="main" id="save">Save details</button><p id="perr"></p></div>
+<div id="result" class="screen"><h2 id="rt"></h2><h1 id="rs"></h1><p id="rd"></p><button class="main" id="again">Fly again</button><button class="home">Home</button></div>
+<div id="board" class="screen"><h2 id="bt"></h2><ol id="list"></ol><button class="home">Home</button></div>
+<div id="inapp" class="screen"><h2>Open in Chrome or Safari</h2><p>Google sign-in does not work inside Instagram. Tap the ⋯ menu and choose “Open in browser”, or copy the link.</p><button class="main" id="copy">Copy link</button><button class="home">Practice here</button></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const firebaseConfig={apiKey:"AIzaSyC0AZPrykRw60cxy0iDhf-A-0YChcrd0Sw",authDomain:"last-burn-f1ebd.firebaseapp.com",projectId:"last-burn-f1ebd",storageBucket:"last-burn-f1ebd.firebasestorage.app",messagingSenderId:"213946263340",appId:"1:213946263340:web:f64aa95c5fa232a7696e89"};
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(),db=firebase.firestore(),$=id=>document.getElementById(id);
+const START=Date.parse('2026-12-28T00:00:00+05:30'),WEEK=6048e5;
+let user=null,me=null,champ='',S=null,mode='practice',parts=[],keys={},last=0;
+
+function phase(){const t=Date.now()-START;if(t<0)return{r:0,m:'practice'};
+ const d=t%WEEK,r=Math.floor(t/WEEK)+1;return{r,m:d<3456e5?'week':d<5976e5?'weekend':'closed'}}
+const doc=r=>db.doc(`rounds/${r}/players/${user.uid}`);
+const show=id=>{document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));$('pad').style.display=id?'none':'flex'};
+
+async function refresh(){const p=phase();let s={practice:'Practice mode. Round 1 opens Monday, 28 December.',week:`Round ${p.r} is open. Unlimited tries, best score counts.`,weekend:`Round ${p.r} weekend. 30 tries, every score adds up.`,closed:`Round ${p.r} is closed. Practice until Monday.`}[p.m];
+ if(user&&me&&p.r){try{const d=(await doc(p.r).get()).data();if(d)s+=`\nYour total: ${d.total}. Weekend tries used: ${d.wkTries}/30.`}catch(e){}}
+ $('status').textContent=s;$('status').style.whiteSpace='pre-line';
+ $('login').textContent=user?'Sign out':'Sign in with Google'}
+
+auth.onAuthStateChanged(async u=>{user=u;me=null;if(u){try{me=(await db.doc('users/'+u.uid).get()).data()||null}catch(e){}if(!me)show('profile')}refresh()});
+const inApp=/Instagram|FBAN|FBAV|; wv\)/.test(navigator.userAgent);
+$('login').onclick=()=>{if(user)return auth.signOut();if(inApp)return show('inapp');
+ auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>$('status').textContent='Sign-in failed: '+e.code)};
+$('copy').onclick=()=>navigator.clipboard.writeText(location.href).then(()=>$('copy').textContent='Link copied').catch(()=>$('copy').textContent=location.href);
+$('save').onclick=async()=>{const insta=$('insta').value.trim().replace(/^@/,''),name=$('name').value.trim();
+ if(!/^[A-Za-z0-9._]{1,30}$/.test(insta)||!name)return $('perr').textContent='Enter a valid Instagram username and your name.';
+ try{await db.doc('users/'+user.uid).set({insta,name});me={insta,name};show('home');refresh()}catch(e){$('perr').textContent='Could not save. Check your connection and try again.'}};
+
+const blank=()=>({insta:me.insta,name:me.name,best:0,bestTime:0,wkSum:0,wkTries:0,wkTime:0,total:0,time:0,open:false});
+let busy=false;
+async function launch(){if(busy)return;busy=true;ac();const p=phase();mode='practice';
+ if(user&&!me){busy=false;return show('profile')}
+ if(user&&(p.m==='week'||p.m==='weekend')){mode=p.m;
+  if(mode==='weekend'){try{const d=(await doc(p.r).get()).data()||blank();
+    if(d.wkTries>=30){busy=false;show('home');return $('status').textContent='All 30 weekend tries are used.'}
+    await doc(p.r).set({...d,wkTries:d.wkTries+1,open:true})}
+   catch(e){busy=false;show('home');return $('status').textContent='Could not start the try. Check your connection.'}}}
+ const side=Math.random()<.5?-1:1;
+ S={r:p.r,x:side*(25+Math.random()*20),y:200,vx:-side*Math.random()*5,vy:-10,a:0,fuel:100,t:0,done:false,boom:false};fx=[];smoke=[];keys={};joy=0;busy=false;show(null);
+ const j=$('ctl').value=='joy';$('joy').style.display=j?'block':'none';$('left').style.display=$('right').style.display=j?'none':'block'}
+
+async function save(score,t){if(mode==='practice')return'Practice flight, not on the leaderboard.';
+ try{const ref=doc(S.r),d=(await ref.get()).data()||blank();
+  if(mode==='week'){if(score<=d.best)return`Your best stays ${d.best}.`;d.best=score;d.bestTime=t}
+  else{d.wkSum+=score;d.wkTime+=t;d.open=false}
+  d.total=d.best+d.wkSum;d.time=d.bestTime+d.wkTime;await ref.set(d);return`Saved. Your total is ${d.total}.`}
+ catch(e){return'Score not saved. The round may have changed or you are offline.'}}
+
+async function end(){S.done=true;thrust(0);const c=n=>Math.max(0,Math.min(1,n));
+ const v=Math.hypot(S.vx,S.vy),a=Math.abs(S.a)*57.3,x=Math.abs(S.x);
+ const ok=v<=30&&a<=12&&x<=20;
+ const sp=v<=6?500:v<=20?500-(v-6)/14*150:250-(v-20)/10*200;
+ const score=ok?Math.round(sp+250*c(1-(x-2)/18)+150*c(1-(a-1)/11)+100*c(S.fuel/20)):0;
+ if(ok){tone(120,.3,'sine');setTimeout(()=>tone(660,.15),250);setTimeout(()=>tone(990,.3),400)}
+ else{S.boom=true;tone(900,.12,'square');setTimeout(()=>tone(900,.12,'square'),180);setTimeout(boomSound,300);explode()}
+ const f=S,msg=save(score,Math.round(f.t*1000));
+ await new Promise(r=>setTimeout(r,1800));
+ $('rt').textContent=ok?(v<=20?'Soft landing':'Hard landing'):'Crashed';$('rs').textContent=score;
+ $('rd').textContent=`Speed ${v.toFixed(0)}. Tilt ${a.toFixed(0)}°. ${x.toFixed(0)} m from centre. ${await msg}`;
+ show('result')}
+
+async function board(){show('board');const p=phase(),r=Math.max(1,p.r);$('bt').textContent=`Round ${r} leaderboard`;const L=$('list');L.textContent='Loading…';
+ try{const q=await db.collection(`rounds/${r}/players`).orderBy('total','desc').limit(100).get();
+  rows(q.docs.map(d=>d.data()).filter(d=>d.total>0).sort((a,b)=>b.total-a.total||a.time-b.time).map((d,i)=>[`${i+1}. ${d.name} @${d.insta}`,d.total]),'No scores yet. The first name could be yours.')}
+ catch(e){L.textContent='Could not load. Try again.'}}
+async function hof(){show('board');$('bt').textContent='Hall of Fame';$('list').textContent='Loading…';
+ try{const q=await db.collection('hallOfFame').get();
+  rows(q.docs.sort((a,b)=>b.id-a.id).map(d=>[`${d.data().name} @${d.data().insta}`,'★']),'The first champion is not crowned yet.')}
+ catch(e){$('list').textContent='Could not load. Try again.'}}
+function rows(a,empty){const L=$('list');L.textContent=a.length?'':empty;a.forEach(([l,v])=>{const li=document.createElement('li');[l,v].forEach(t=>{const s=document.createElement('span');s.textContent=t;li.append(s)});L.append(li)})}
+if(phase().r>1)db.doc('hallOfFame/'+(phase().r-1)).get().then(d=>champ=d.data()?.name||'').catch(()=>{});
+
+let A,noise,gain;
+function ac(){if(A)return A.resume();A=new(window.AudioContext||window.webkitAudioContext)();
+ noise=A.createBuffer(1,A.sampleRate,A.sampleRate);noise.getChannelData(0).forEach((_,i,d)=>d[i]=Math.random()*2-1);
+ gain=A.createGain();gain.gain.value=0;const s=src(300);s.loop=true;s.connect(s.f).connect(gain).connect(A.destination);s.start()}
+function src(hz){const s=A.createBufferSource();s.buffer=noise;s.f=A.createBiquadFilter();s.f.type='lowpass';s.f.frequency.value=hz;return s}
+const thrust=v=>gain&&gain.gain.setTargetAtTime(v,A.currentTime,.05);
+function tone(f,d,type='triangle'){const o=A.createOscillator(),g=A.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(.2,A.currentTime);g.gain.exponentialRampToValueAtTime(.001,A.currentTime+d);o.connect(g).connect(A.destination);o.start();o.stop(A.currentTime+d)}
+function boomSound(){const s=src(500),g=A.createGain();g.gain.setValueAtTime(1,A.currentTime);g.gain.exponentialRampToValueAtTime(.001,A.currentTime+1);s.connect(s.f).connect(g).connect(A.destination);s.start();s.stop(A.currentTime+1)}
+
+for(const id of['left','burn','right']){const b=$(id);b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys[id]=1};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>keys[id]=0}
+let joy=0;{const e=$('joy'),k=e.firstChild;const mv=v=>{const r=e.getBoundingClientRect(),d=Math.max(-1,Math.min(1,(v.clientX-r.left-r.width/2)/40));joy=d;k.style.transform=`translateX(${d*30}px)`};e.onpointerdown=v=>{e.setPointerCapture(v.pointerId);mv(v)};e.onpointermove=v=>{if(e.hasPointerCapture(v.pointerId))mv(v)};e.onpointerup=e.onpointercancel=()=>{joy=0;k.style.transform=''}}
+const map={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'burn',' ':'burn'};
+onkeydown=e=>{if(map[e.key]&&S&&(joy=joy,true)&&!S.done)keys[map[e.key]]=1};onkeyup=e=>{if(map[e.key])keys[map[e.key]]=0};
+onblur=()=>keys={};
+$('play').onclick=$('again').onclick=launch;$('lbBtn').onclick=board;$('hofBtn').onclick=hof;$('login').type='button';
+document.querySelectorAll('.home').forEach(b=>b.onclick=()=>{show('home');refresh()});
+show('home');if(inApp)show('inapp');
+
+const cv=$('c'),gl=cv.getContext('webgl',{antialias:true});
+const MAPS={vizag:['Visakhapatnam, India','#7a8f4e','#f0b078','#2a5ea8',1],usa:['Boca Chica, USA','#b99b6b','#f3c392','#3773c4',1],brazil:['Alcântara, Brazil','#4f8a45','#bfe0ee','#2f7fd0',1],russia:['Vostochny, Russia','#dfe6ea','#cfd9e6','#587aa8',0],moon:['Moon','#8c8a87','#05070f','#010206',0],mars:['Mars','#a9512c','#e9a47a','#6e3b3a',0],venus:['Venus','#a8772f','#f2c25a','#a5651f',0],mercury:['Mercury','#77706a','#0a0a12','#020206',0]};
+const RK={spacex:['SpaceX style','#f4f4f2','#17171a',0],isro:['ISRO style','#f4f1ea','#e2571e',1],nasa:['NASA style','#d9731f','#f4f4f2',2]};
+for(const[id,o]of[['map',MAPS],['rk',RK]]){for(const k in o)$(id).add(new Option(o[k][0],k));try{$(id).value=localStorage[id]||$(id).value}catch(e){}$(id).onchange=()=>{try{localStorage[id]=$(id).value}catch(e){}build()}}
+const hex=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);
+const NOISE=`float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*4375.85);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}float fb(vec2 p){return .5*n(p)+.25*n(p*2.1)+.15*n(p*4.3)+.1*n(p*9.);}`;
+function prog(v,f){const p=gl.createProgram();for(const[t,s]of[[35633,v],[35632,'precision mediump float;'+NOISE+f]]){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,35713))console.log(gl.getShaderInfoLog(o));gl.attachShader(p,o)}gl.bindAttribLocation(p,0,'a');gl.bindAttribLocation(p,1,'b');gl.linkProgram(p);const u={};return{p,u:k=>u[k]??=gl.getUniformLocation(p,k)}}
+const M3=prog('attribute vec3 a,b;uniform mat4 V,M;varying vec3 w,N;void main(){vec4 q=M*vec4(a,1.);w=q.xyz;N=mat3(M)*b;gl_Position=V*q;}',
+`varying vec3 w,N;uniform vec3 C,F,E;uniform float m,T,fog;void main(){vec3 n0=normalize(N),c=C,L=normalize(vec3(.6,.6,.45)),e=normalize(E-w);
+if(m==1.)c*=.6+.8*fb(w.xz*.12);
+if(m==2.){vec2 p=w.xz*.16;float a=fb(p+vec2(T*.35,T*.2)),d=fb(p*1.7-vec2(T*.25,-T*.3));n0=normalize(vec3((a-.5)*1.3,1.,(d-.5)*1.3));c=mix(vec3(.01,.12,.22),F,pow(1.-max(dot(n0,e),0.),3.));c+=smoothstep(.68,.82,a*d*2.)*.25;}
+if(m==3.){float r=length(w.xz);c*=.85+.3*n(w.xz*2.);if(abs(r-15.)<.7||abs(r-4.)<.5)c=vec3(1.,.74,.2);}
+vec3 o=c*(.38+max(dot(n0,L),0.)*.8);if(m!=1.)o+=pow(max(dot(reflect(-L,n0),e),0.),40.)*(m==2.?.9:.3);
+if(m==4.)o=C;gl_FragColor=vec4(mix(o,F,(1.-exp(-length(E-w)*.0028))*fog),m==5.?.45:1.);}`);
+const SKY=prog('attribute vec2 a;varying vec2 u;void main(){u=a;gl_Position=vec4(a,0,1);}',
+`varying vec2 u;uniform vec3 F,Z,R,U,D;uniform float T,asp,space,earth;void main(){vec3 r=normalize(D+R*u.x*asp*.577+U*u.y*.577);vec3 c=mix(F,Z,pow(clamp(r.y*1.8+.08,0.,1.),.6));
+if(space>.5){vec2 s=r.xy*90./(1.3+r.z);c+=step(.97,h(floor(s)))*smoothstep(.2,.05,length(fract(s)-.5));
+vec2 q=(u-vec2(.45,.5))*vec2(asp,1.)/.17;float d=length(q);if(earth>.5&&d<1.){vec2 p=q*2.3+vec2(T*.02,0.);c=mix(vec3(.03,.2,.55),vec3(.15,.42,.15),smoothstep(.5,.54,fb(p)));c=mix(c,vec3(.95),smoothstep(.55,.8,fb(p*2.+7.)));c*=.35+.8*max(0.,dot(vec3(q,sqrt(1.-d*d)),normalize(vec3(.5,.4,.7))));}
+if(earth>.5)c+=vec3(.2,.45,1.)*smoothstep(1.15,1.,d)*step(1.,d);}
+else{float k=fb(r.xz/(abs(r.y)+.15)*1.6+vec2(T*.02,0.));c=mix(c,vec3(1.,.92,.86),smoothstep(.5,.75,k)*.7*smoothstep(0.,.12,r.y));c+=vec3(1.,.8,.5)*pow(max(dot(r,normalize(vec3(.5,.15,-1.))),0.),200.);}
+gl_FragColor=vec4(c,1);}`);
+const PT=prog('attribute vec3 a;attribute vec3 b;uniform mat4 V;uniform float H;varying float l;void main(){gl_Position=V*vec4(a,1);gl_PointSize=min(120.,b.x*H/gl_Position.w);l=b.y;}',
+`varying float l;uniform float s;void main(){float d=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,.1,d);vec3 c=s>.5?vec3(.72,.68,.66):mix(vec3(1.,.2,.02),vec3(1.,.9,.55),l*l);gl_FragColor=vec4(c,a*l*(s>.5?.35:.8));}`);
+const buf=(d,t=35044)=>{const b=gl.createBuffer();gl.bindBuffer(34962,b);gl.bufferData(34962,new Float32Array(d),t);return b};
+function mesh(pos,nor){return{p:buf(pos),n:buf(nor),c:pos.length/3}}
+function lathe(prof,S=24){const p=[],n=[];for(let i=0;i<prof.length-1;i++){const[r0,y0]=prof[i],[r1,y1]=prof[i+1],L=Math.hypot(r1-r0,y1-y0)||1,ny=(r0-r1)/L,nr=(y1-y0)/L;
+for(let s=0;s<S;s++){const v=(r,y,k)=>{const a=k/S*6.2832;p.push(r*Math.cos(a),y,r*Math.sin(a));n.push(nr*Math.cos(a),ny,nr*Math.sin(a))};v(r0,y0,s);v(r1,y1,s);v(r1,y1,s+1);v(r0,y0,s);v(r1,y1,s+1);v(r0,y0,s+1)}}return mesh(p,n)}
+const CYL=lathe([[0,0],[1,0],[1,1],[0,1]]),NOSE=lathe([[1,0],[.93,.3],[.72,.62],[.4,.88],[0,1]]),DISC=lathe([[1,0],[0,0]],40),PADM=lathe([[20,0],[20,.5],[0,.5]],48);
+let land,water;
+const rnd=(x,z)=>{const s=Math.sin(x*12.9+z*78.2)*43758.5;return s-Math.floor(s)};
+function build(){const key=$('map').value,sea=MAPS[key][4],air=key=='moon'||key=='mercury';
+const H=(x,z)=>{const k=Math.min(1,Math.max(0,(Math.hypot(x,z)-26)/30));let y=0;
+if(air){const C=38,i=Math.floor(x/C),j=Math.floor(z/C),r=7+rnd(i,j)*11,d=Math.hypot(x-(i+.5)*C,z-(j+.5)*C)/r;y=(d<1?-(1-d*d)*4:0)+Math.exp(-12*(d-1)*(d-1))*2}
+else y=(Math.sin(x*.045)*Math.cos(z*.06)+Math.sin((x+z)*.11)*.4)*(key=='mars'||key=='venus'?4:1.8);
+if(!air&&z<-120)y+=(-z-120)*.12*(1+Math.sin(x*.05));
+return sea&&z<-38?-4:y*k};
+const p=[],n=[],S=5;for(let x=-320;x<320;x+=S)for(let z=-420;z<140;z+=S)for(const[a,b]of[[0,0],[0,1],[1,1],[0,0],[1,1],[1,0]]){const X=x+a*S,Z=z+b*S;p.push(X,H(X,Z),Z);const nx=H(X-1,Z)-H(X+1,Z),nz=H(X,Z-1)-H(X,Z+1),l=Math.hypot(nx,2,nz);n.push(nx/l,2/l,nz/l)}
+if(land){gl.deleteBuffer(land.p);gl.deleteBuffer(land.n)}land=mesh(p,n);water=water||mesh([-900,-1.2,-40,900,-1.2,-40,900,-1.2,-900,-900,-1.2,-40,900,-1.2,-900,-900,-1.2,-900],Array(6).fill([0,1,0]).flat())}
+const mul=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o};
+const Tm=(x,y,z)=>[1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1],Sm=(x,y,z)=>[x,0,0,0,0,y,0,0,0,0,z,0,0,0,0,1],Rz=a=>[Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1,0,0,0,0,1],Ry=a=>[Math.cos(a),0,-Math.sin(a),0,0,1,0,0,Math.sin(a),0,Math.cos(a),0,0,0,0,1],X=(...m)=>m.reduce(mul);
+function draw(me,model,col,mode=0){gl.bindBuffer(34962,me.p);gl.vertexAttribPointer(0,3,5126,false,0,0);gl.bindBuffer(34962,me.n);gl.vertexAttribPointer(1,3,5126,false,0,0);gl.uniformMatrix4fv(M3.u('M'),false,model);gl.uniform3fv(M3.u('C'),hex(col));gl.uniform1f(M3.u('m'),mode);gl.drawArrays(4,0,me.c)}
+function rocket(base){const[,c,c2,t]=RK[$('rk').value],part=(me,x,y,z,sx,sy,col,mode)=>draw(me,X(base,Tm(x,y,z),Sm(sx,sy,sx)),col,mode);
+part(CYL,0,2,0,1.25,13,c);part(NOSE,0,15,0,1.25,3.6,t==2?c2:c);part(CYL,0,3,0,1.29,1.1,c2);part(CYL,0,12,0,1.29,1.1,c2);part(CYL,0,.9,0,.8,1.2,'#33343a');
+if(t)for(const s of[-1,1]){part(CYL,s*1.9,2,0,.65,t==2?11:8,t==2?c2:c);part(NOSE,s*1.9,t==2?13:10,0,.65,1.8,c2)}
+else for(const s of[-1,1])part(CYL,s*1.6,13.6,0,.45,.5,'#44464d');
+for(let i=0;i<4;i++){const leg=X(base,Ry(.785+i*1.5708));draw(CYL,X(leg,Tm(1,5.2,0),Rz(-2.62),Sm(.22,6,.22)),'#8d9099');draw(CYL,X(leg,Tm(4,0,0),Sm(.7,.25,.7)),'#55575f')}}
+let fx=[],smoke=[],px;const pb=gl.createBuffer();
+function points(a,V,s){if(!a.length)return;gl.bindBuffer(34962,pb);gl.bufferData(34962,new Float32Array(a.flatMap(p=>[p.x,p.y,p.z,p.s,Math.min(1,p.l),0])),35048);gl.vertexAttribPointer(0,3,5126,false,24,0);gl.vertexAttribPointer(1,3,5126,false,24,12);gl.uniform1f(PT.u('s'),s);gl.drawArrays(0,0,a.length)}
+const emit=(a,x,y,z,vx,vy,s,l)=>a.push({x,y,z,vx:vx+(Math.random()-.5)*5,vy,vz:(Math.random()-.5)*5,s,l});
+function explode(){for(let i=0;i<160;i++){emit(fx,S.x,3,0,(Math.random()-.5)*34,Math.random()*26,3+Math.random()*4,1+Math.random());if(i%3==0)emit(smoke,S.x,3,0,(Math.random()-.5)*14,4+Math.random()*9,7,2)}}
+function size(){const d=Math.min(2,devicePixelRatio||1);cv.width=innerWidth*d;cv.height=innerHeight*d;gl.viewport(0,0,cv.width,cv.height)}onresize=size;size();build();gl.enableVertexAttribArray(0);
+function frame(now){const dt=Math.min(.033,(now-last)/1000||0),T=now/1000;last=now;let burn=false;
+if(S&&!S.done){S.t+=dt;const turn=$('ctl').value=='joy'?joy:(keys.right||0)-(keys.left||0);S.a=Math.max(-.8,Math.min(.8,S.a+turn*1.1*dt));
+burn=keys.burn&&S.fuel>0;if(burn){S.vx+=Math.sin(S.a)*14*dt;S.vy+=Math.cos(S.a)*14*dt;S.fuel=Math.max(0,S.fuel-10*dt)}
+thrust(burn?.55:0);S.vy-=5.5*dt;S.x+=S.vx*dt;S.y+=S.vy*dt;if(S.y<=0){S.y=0;burn=false;end()}}
+const R=S||{x:0,y:0,a:0},a=R.a,boom=S&&S.boom;
+if(burn)for(let i=0;i<4;i++){emit(fx,R.x-Math.sin(a),R.y+1,0,-Math.sin(a)*24,-Math.cos(a)*24,3,.9);if(R.y<30&&i<2)emit(smoke,R.x,.8,0,(Math.random()<.5?-1:1)*(10+Math.random()*12),1,6,1.6)}
+for(const[list,d]of[[fx,2.4],[smoke,.8]])for(const p of list){p.l-=dt*d;p.x+=p.vx*dt;p.y=Math.max(.6,p.y+p.vy*dt);p.z+=p.vz*dt}
+fx=fx.filter(p=>p.l>0);smoke=smoke.filter(p=>p.l>0);
+const[,gc,fc,zc,sea]=MAPS[$('map').value],F=hex(fc),space=$('map').value=='moon'||$('map').value=='mercury';
+const E=[R.x*.7,R.y*.95+17,50+R.y*.2],C=[R.x*.85,R.y*.85+6,0],nm=v=>{const l=Math.hypot(...v);return v.map(q=>q/l)},D=nm([C[0]-E[0],C[1]-E[1],C[2]-E[2]]),Rv=nm([-D[2],0,D[0]]),U=[Rv[1]*D[2]-Rv[2]*D[1],Rv[2]*D[0]-Rv[0]*D[2],Rv[0]*D[1]-Rv[1]*D[0]],asp=cv.width/cv.height,dot=v=>v[0]*E[0]+v[1]*E[1]+v[2]*E[2],f=1.732,nr=1,fr=1500;
+const V=mul([f/asp,0,0,0,0,f,0,0,0,0,(fr+nr)/(nr-fr),-1,0,0,2*fr*nr/(nr-fr),0],[Rv[0],U[0],-D[0],0,Rv[1],U[1],-D[1],0,Rv[2],U[2],-D[2],0,-dot(Rv),-dot(U),dot(D),1]);
+gl.disable(2929);gl.disable(3042);gl.disableVertexAttribArray(1);gl.useProgram(SKY.p);px=px||buf([-1,-1,3,-1,-1,3]);gl.bindBuffer(34962,px);gl.vertexAttribPointer(0,2,5126,false,0,0);
+for(const[k,v]of[['F',F],['Z',hex(zc)],['R',Rv],['U',U],['D',D]])gl.uniform3fv(SKY.u(k),v);gl.uniform1f(SKY.u('T'),T);gl.uniform1f(SKY.u('asp'),asp);gl.uniform1f(SKY.u('space'),space);gl.uniform1f(SKY.u('earth'),$('map').value=='moon');gl.drawArrays(4,0,3);
+gl.enable(2929);gl.clear(256);gl.enableVertexAttribArray(1);gl.useProgram(M3.p);gl.uniformMatrix4fv(M3.u('V'),false,V);gl.uniform3fv(M3.u('F'),F);gl.uniform3fv(M3.u('E'),E);gl.uniform1f(M3.u('T'),T);gl.uniform1f(M3.u('fog'),space?.15:1);
+const I=Tm(0,0,0);draw(land,I,gc,1);if(sea)draw(water,I,'#0a4a70',2);draw(PADM,I,'#6d7078',3);
+for(let i=0;i<8;i++){const g=i*.785;draw(CYL,X(Tm(18.5*Math.cos(g),.5,18.5*Math.sin(g)),Sm(.3,1,.3)),(T*2+i)%2<1?'#ffd76a':'#7a5c1e',4)}
+if(MAPS[$('map').value][0].includes(',')){for(const[x,z]of[[0,0],[3,0],[0,3],[3,3]])draw(CYL,X(Tm(-17+x,0,-22+z),Sm(.3,30,.3)),'#b4472c');for(let y=3;y<31;y+=3){draw(CYL,X(Tm(-17,y,-19),Rz(-1.5708),Sm(.18,3,.18)),'#b4472c')}}
+if(!boom){gl.enable(3042);gl.blendFunc(770,771);draw(DISC,X(Tm(R.x,.56,0),Sm(4+R.y*.03,1,4+R.y*.03)),'#000000',5);gl.disable(3042);rocket(X(Tm(R.x,R.y+.5,0),Rz(-a)))}
+gl.useProgram(PT.p);gl.uniformMatrix4fv(PT.u('V'),false,V);gl.uniform1f(PT.u('H'),cv.height*.87);gl.enable(3042);gl.depthMask(false);gl.blendFunc(770,771);points(smoke,V,1);gl.blendFunc(770,1);points(fx,V,0);gl.depthMask(true);
+const pr=(x,y)=>{const q=[0,1,3].map(r=>V[r]*x+V[4+r]*y+V[12+r]);return[(q[0]/q[2]+1)*innerWidth/2,(1-q[1]/q[2])*innerHeight/2]},tag=$('champ'),q=pr(R.x,R.y+9);tag.textContent=boom?'':champ;tag.style.left=q[0]+'px';tag.style.top=q[1]+'px';
+if(S){const v=Math.hypot(S.vx,S.vy);$('hl').textContent=`Altitude ${S.y.toFixed(0)} m\nSpeed ${v.toFixed(0)}  (safe 20)\nTilt ${(S.a*57.3).toFixed(0)}°`;
+$('hr').textContent=`Fuel ${S.fuel.toFixed(0)}%\n${Math.abs(S.x)<3?'On target':'Pad '+Math.abs(S.x).toFixed(0)+' m '+(S.x>0?'←':'→')}\n${mode==='practice'?'Practice':'Round '+S.r}`}
+requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script></body></html>
