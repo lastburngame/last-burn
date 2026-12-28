@@ -27,7 +27,10 @@ li{display:flex;justify-content:space-between;gap:8px;padding:9px 4px;border-bot
 </style></head><body>
 <canvas id="c"></canvas><div id="hud"><span id="hl"></span><span id="hr" style="text-align:right"></span></div>
 <div id="champ"></div><div id="pad"><button id="left" aria-label="Tilt left">⟲</button><div id="joy"><i></i></div><button id="burn" class="main">BURN</button><button id="right" aria-label="Tilt right">⟳</button></div>
-<div id="home" class="screen on"><h1>LAST BURN</h1><p>Land or Crash</p><p id="status"></p>
+<div id="gate" class="screen on"><h1>LAST BURN</h1><p>Land or Crash</p>
+<p><b>How to play</b><br>1. Hold BURN to slow your rocket.<br>2. Steer to the landing pad.<br>3. Touch down upright and slowly. Higher score is better.</p>
+<button class="main" id="glogin" disabled>Loading…</button><p id="gerr"></p></div>
+<div id="home" class="screen"><h1>LAST BURN</h1><p>Land or Crash</p><p id="status"></p>
 <p>Land upright on the pad. Under 20 speed is safe, over 30 is a crash.</p>
 <select id="map" aria-label="Map"></select><select id="rk" aria-label="Rocket"></select><select id="ctl" aria-label="Controls"><option value="joy">Joystick</option><option value="btn">Left / Right buttons</option></select><button class="main" id="play">Play</button><button id="login">Sign in with Google</button>
 <button id="lbBtn">Leaderboard</button><button id="hofBtn">Hall of Fame</button></div>
@@ -55,10 +58,10 @@ async function refresh(){const p=phase();let s={practice:'Practice mode. Round 1
  $('status').textContent=s;$('status').style.whiteSpace='pre-line';
  $('login').textContent=user?'Sign out':'Sign in with Google'}
 
-auth.onAuthStateChanged(async u=>{user=u;me=null;if(u){try{me=(await db.doc('users/'+u.uid).get()).data()||null}catch(e){}if(!me)show('profile')}refresh()});
+auth.onAuthStateChanged(async u=>{user=u;me=null;if(u){try{me=(await db.doc('users/'+u.uid).get()).data()||null}catch(e){}}$('glogin').disabled=false;$('glogin').textContent='Sign in with Google';show(!u?'gate':!me?'profile':'home');refresh()});
 const inApp=/Instagram|FBAN|FBAV|; wv\)/.test(navigator.userAgent);
 $('login').onclick=()=>{if(user)return auth.signOut();if(inApp)return show('inapp');
- auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>$('status').textContent='Sign-in failed: '+e.code)};
+ auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>$('gerr').textContent='Sign-in failed: '+e.code)};
 $('copy').onclick=()=>navigator.clipboard.writeText(location.href).then(()=>$('copy').textContent='Link copied').catch(()=>$('copy').textContent=location.href);
 $('save').onclick=async()=>{const insta=$('insta').value.trim().replace(/^@/,''),name=$('name').value.trim();
  if(!/^[A-Za-z0-9._]{1,30}$/.test(insta)||!name)return $('perr').textContent='Enter a valid Instagram username and your name.';
@@ -127,7 +130,7 @@ onkeydown=e=>{if(map[e.key]&&S&&(joy=joy,true)&&!S.done)keys[map[e.key]]=1};onke
 onblur=()=>keys={};
 $('play').onclick=$('again').onclick=launch;$('lbBtn').onclick=board;$('hofBtn').onclick=hof;$('login').type='button';
 document.querySelectorAll('.home').forEach(b=>b.onclick=()=>{show('home');refresh()});
-show('home');if(inApp)show('inapp');
+$('glogin').onclick=()=>$('login').onclick();if(inApp)show('inapp');
 
 const cv=$('c'),gl=cv.getContext('webgl',{antialias:true});
 const MAPS={vizag:['Visakhapatnam, India','#7a8f4e','#f0b078','#2a5ea8',1],usa:['Boca Chica, USA','#b99b6b','#f3c392','#3773c4',1],brazil:['Alcântara, Brazil','#4f8a45','#bfe0ee','#2f7fd0',1],russia:['Vostochny, Russia','#dfe6ea','#cfd9e6','#587aa8',0],moon:['Moon','#8c8a87','#05070f','#010206',0],mars:['Mars','#a9512c','#e9a47a','#6e3b3a',0],venus:['Venus','#a8772f','#f2c25a','#a5651f',0],mercury:['Mercury','#77706a','#0a0a12','#020206',0]};
